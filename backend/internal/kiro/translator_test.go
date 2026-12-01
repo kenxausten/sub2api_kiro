@@ -178,8 +178,8 @@ func TestBuildKiroPayloadWithContinuationReplaysFullHistory(t *testing.T) {
 		AgentContinuationID: "kiro-continuation",
 	})
 	require.NoError(t, err)
-	require.NotEqual(t, "kiro-conversation", gjson.GetBytes(result.Payload, "conversationState.conversationId").String())
-	require.False(t, gjson.GetBytes(result.Payload, "conversationState.agentContinuationId").Exists())
+	require.Equal(t, "kiro-conversation", gjson.GetBytes(result.Payload, "conversationState.conversationId").String())
+	require.Equal(t, "kiro-continuation", gjson.GetBytes(result.Payload, "conversationState.agentContinuationId").String())
 	require.NotEmpty(t, gjson.GetBytes(result.Payload, "conversationState.history").Array())
 	require.Equal(t, "toolu_read", gjson.GetBytes(result.Payload, "conversationState.currentMessage.userInputMessage.userInputMessageContext.toolResults.0.toolUseId").String())
 }

@@ -530,9 +530,11 @@ func (s *GatewayService) buildKiroPayloadForAccount(ctx context.Context, account
 	if err != nil {
 		return nil, err
 	}
-	if stableID := stableKiroConversationID(account, parsed, anthropicBody, modelID, profileArn); stableID != "" {
-		if next, ok := setJSONValueBytes(buildResult.Payload, "conversationState.conversationId", stableID); ok {
-			buildResult.Payload = next
+	if continuation == nil || !continuation.Valid() {
+		if stableID := stableKiroConversationID(account, parsed, anthropicBody, modelID, profileArn); stableID != "" {
+			if next, ok := setJSONValueBytes(buildResult.Payload, "conversationState.conversationId", stableID); ok {
+				buildResult.Payload = next
+			}
 		}
 	}
 	return buildResult, nil

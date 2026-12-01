@@ -125,8 +125,8 @@ func TestOpenKiroAnthropicStreamResponseReplaysHistoryForNextTurn(t *testing.T) 
 
 	nextPayload, err := svc.buildKiroPayloadForAccount(context.Background(), account, parsed, body, "claude-opus-5", "token", "claude-opus-5", nil)
 	require.NoError(t, err)
-	require.NotEqual(t, "kiro-server-conversation", gjson.GetBytes(nextPayload.Payload, "conversationState.conversationId").String())
-	require.False(t, gjson.GetBytes(nextPayload.Payload, "conversationState.agentContinuationId").Exists())
+	require.Equal(t, "kiro-server-conversation", gjson.GetBytes(nextPayload.Payload, "conversationState.conversationId").String())
+	require.Equal(t, "kiro-server-continuation", gjson.GetBytes(nextPayload.Payload, "conversationState.agentContinuationId").String())
 	require.NotEmpty(t, gjson.GetBytes(nextPayload.Payload, "conversationState.history").Array())
 }
 

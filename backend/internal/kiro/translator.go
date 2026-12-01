@@ -332,17 +332,18 @@ func normalizeModelAlias(model string) string {
 }
 
 func BuildKiroPayloadWithContext(claudeBody []byte, modelID, profileArn, origin string, headers http.Header) (*KiroBuildResult, error) {
-	return buildKiroPayload(claudeBody, modelID, profileArn, origin, headers)
+	return buildKiroPayload(claudeBody, modelID, profileArn, origin, headers, nil)
 }
 
-// BuildKiroPayloadWithContinuation intentionally uses the request's complete
-// Anthropic history. Amazon Q/Kiro continuation IDs are upstream-internal and
-// are not a safe replacement for the client's tool/result transcript.
-func BuildKiroPayloadWithContinuation(claudeBody []byte, modelID, profileArn, origin string, headers http.Header, _ *KiroContinuation) (*KiroBuildResult, error) {
-	return buildKiroPayload(claudeBody, modelID, profileArn, origin, headers)
+// BuildKiroPayloadWithContinuation preserves the complete client transcript
+// and, when available, attaches the server-issued Kiro continuation state.
+// Kiro CLI sends both; the transcript remains necessary for tool/result replay.
+func BuildKiroPayloadWithContinuation(claudeBody []byte, modelID, profileArn, origin string, headers http.Header, continuation *KiroContinuation) (*KiroBuildResult, error) {
+	return buildKiroPayload(claudeBody, modelID, profileArn, origin, headers, continuation)
 }
 
-func buildKiroPayload(claudeBody []byte, modelID, profileArn, origin string, headers http.Header) (*KiroBuildResult, error) {
+func buildKiroPayload(claudeBody []byte, modelID, profileArn, origin string, headers http.Header, continuation *KiroContinuation) (*KiroBuildResult, error) {
+
 	const kiroMaxOutputTokens = 32000
 	requestCtx := KiroRequestContext{ToolNameMap: map[string]string{}}
 	var maxTokens int64
@@ -433,14 +434,20 @@ func buildKiroPayload(claudeBody []byte, modelID, profileArn, origin string, hea
 	}
 
 	conversationID := uuid.NewString()
+	agentContinuationID := ""
+	if continuation != nil && continuation.Valid() {
+		conversationID = continuation.ConversationID
+		agentContinuationID = continuation.AgentContinuationID
+	}
 
 	payload := KiroPayload{
 		ConversationState: KiroConversationState{
-			AgentTaskType:   "vibe",
-			ChatTriggerType: "MANUAL",
-			ConversationID:  conversationID,
-			CurrentMessage:  currentMessage,
-			History:         history,
+			AgentContinuationID: agentContinuationID,
+			AgentTaskType:       "vibe",
+			ChatTriggerType:     "MANUAL",
+			ConversationID:      conversationID,
+			CurrentMessage:      currentMessage,
+			History:             history,
 		},
 		ProfileArn:      profileArn,
 		InferenceConfig: inferenceConfig,

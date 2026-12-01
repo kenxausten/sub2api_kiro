@@ -80,8 +80,8 @@ func TestKiroContinuationStoreDoesNotOverrideClientHistory(t *testing.T) {
 		nil,
 	)
 	require.NoError(t, err)
-	require.NotEqual(t, continuation.ConversationID, gjson.GetBytes(result.Payload, "conversationState.conversationId").String())
-	require.False(t, gjson.GetBytes(result.Payload, "conversationState.agentContinuationId").Exists())
+	require.Equal(t, continuation.ConversationID, gjson.GetBytes(result.Payload, "conversationState.conversationId").String())
+	require.Equal(t, continuation.AgentContinuationID, gjson.GetBytes(result.Payload, "conversationState.agentContinuationId").String())
 	require.NotEmpty(t, gjson.GetBytes(result.Payload, "conversationState.history").Array())
 }
 
