@@ -1297,6 +1297,14 @@ func TestStreamEventStreamAsAnthropicDoesNotCreateHalfWordFromKiroDelta(t *testi
 	require.Contains(t, output, `"text":"'m starting"`)
 }
 
+func TestStreamEventStreamAsAnthropicRejectsEmptyUpstreamStream(t *testing.T) {
+	var out bytes.Buffer
+	result, err := StreamEventStreamAsAnthropicWithContext(context.Background(), bytes.NewReader(nil), &out, "claude-opus-5.5", 9, KiroRequestContext{})
+	require.ErrorIs(t, err, ErrEmptyUpstreamStream)
+	require.Nil(t, result)
+	require.Empty(t, out.String())
+}
+
 func TestStreamEventStreamAsAnthropicThinkingOnlyResponse(t *testing.T) {
 	stream := bytes.NewBuffer(nil)
 	_, _ = stream.Write(buildEventStreamFrame(t, "reasoningContentEvent", map[string]any{

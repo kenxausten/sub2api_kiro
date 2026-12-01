@@ -200,6 +200,24 @@ func TestForwardKiroAsChatCompletions_StreamingSuccess(t *testing.T) {
 	require.Contains(t, upstream.lastReq.URL.Path, "generateAssistantResponse")
 }
 
+func TestForwardKiroAsChatCompletions_EmptyUpstreamStreamWritesError(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	upstream := &httpUpstreamRecorder{resp: &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": []string{"application/vnd.amazon.eventstream"}}, Body: io.NopCloser(bytes.NewReader(nil))}}
+	svc := &GatewayService{httpUpstream: upstream, kiroCooldownStore: &kiroUsageCooldownStore{}}
+	rec := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(rec)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", nil)
+	body := []byte(`{"model":"claude-opus-5-5","stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	parsed, err := ParseGatewayRequest(NewRequestBodyRef(body), "chat_completions")
+	require.NoError(t, err)
+	_, err = svc.forwardKiroAsChatCompletions(context.Background(), c, kiroBridgeTestAccount(), body, parsed, time.Now())
+	require.Error(t, err)
+	require.Contains(t, rec.Body.String(), `"type":"upstream_error"`)
+	require.True(t, IsResponseCommitted(c))
+	require.NotContains(t, rec.Body.String(), `"finish_reason":"stop"`)
+	require.NotContains(t, rec.Body.String(), "data: [DONE]")
+}
+
 // TestForwardKiroAsResponses_UpstreamErrorWritesResponsesShapedError verifies
 // that a non-failover Kiro upstream HTTP error is rendered using the Responses
 // API error shape (not Kiro/Anthropic's own {"type":"error",...} shape), since

@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -62,6 +63,11 @@ var (
 		"run_command":        {{"command"}},
 	}
 )
+
+// ErrEmptyUpstreamStream indicates that Kiro ended a successful HTTP stream
+// without emitting text, reasoning, or a tool call. Treating this as a normal
+// completion produces an empty assistant stop event for OpenAI clients.
+var ErrEmptyUpstreamStream = errors.New("kiro upstream stream contained no assistant content")
 
 type Usage struct {
 	InputTokens                int
@@ -1100,6 +1106,13 @@ func StreamEventStreamAsAnthropicWithContext(ctx context.Context, body io.Reader
 	if err := closeThinking(); err != nil {
 		return nil, err
 	}
+	// A successful Kiro completion always contains text, reasoning, or a tool
+	// call. Do not synthesize message_start/message_stop for an empty raw stream:
+	// callers must surface the upstream failure instead of returning an empty stop.
+	if contentBlockIndex < 0 {
+		return nil, ErrEmptyUpstreamStream
+	}
+
 	if usage.OutputTokens == 0 {
 		if est := anthropictokenizer.CountTokens(outputTextBuf.String()); est > 0 {
 			usage.OutputTokens = est
