@@ -72,6 +72,11 @@ func ResponsesToAnthropicRequest(req *ResponsesRequest) (*AnthropicRequest, erro
 		if req.Reasoning != nil && req.Reasoning.Effort != "" {
 			effort = req.Reasoning.Effort
 		}
+		// OMP sends "minimal" for non-reasoning models. Opus 5.5 requires
+		// one of its native effort values, where low is the equivalent.
+		if effort == "minimal" {
+			effort = "low"
+		}
 		switch effort {
 		case "low", "medium", "high", "xhigh", "max":
 		default:
