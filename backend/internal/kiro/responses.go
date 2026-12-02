@@ -17,6 +17,8 @@ import (
 // It lets outer OpenAI bridges send an explicit upstream_error instead of [DONE].
 var ErrResponsesStream = errors.New("kiro responses stream failed")
 
+const maxResponsesHistoryInputItems = 100
+
 // UsesResponsesAPI selects Kiro's current Responses endpoint only for the
 // Claude 5.5 family. Older models remain on GenerateAssistantResponse until
 // their response semantics have been verified against the new endpoint.
@@ -33,8 +35,9 @@ func BuildResponsesPayload(legacyPayload []byte) ([]byte, error) {
 		return nil, fmt.Errorf("decode legacy Kiro payload: %w", err)
 	}
 	state := legacy.ConversationState
-	input := make([]any, 0, len(state.History)+2)
-	for _, message := range state.History {
+	history := windowResponsesHistory(state.History, state.CurrentMessage.UserInputMessage, maxResponsesHistoryInputItems)
+	input := make([]any, 0, responsesHistoryInputCost(history)+responsesUserInputCost(state.CurrentMessage.UserInputMessage))
+	for _, message := range history {
 		input = appendResponsesInput(input, message)
 	}
 	input = appendResponsesUserInput(input, state.CurrentMessage.UserInputMessage)
@@ -106,6 +109,132 @@ func responsesTools(message KiroUserInputMessage) []any {
 		tools = append(tools, map[string]any{"type": "function", "name": spec.Name, "description": spec.Description, "parameters": spec.InputSchema.JSON})
 	}
 	return tools
+}
+
+func windowResponsesHistory(history []KiroHistoryMessage, current KiroUserInputMessage, maxItems int) []KiroHistoryMessage {
+	if maxItems <= 0 || len(history) == 0 || responsesHistoryInputCost(history) <= maxItems {
+		return history
+	}
+	prefixLength := responsesSystemPrefixLength(history)
+	prefix := history[:prefixLength]
+	remaining := maxItems - responsesHistoryInputCost(prefix)
+	if remaining < 0 {
+		remaining = 0
+	}
+	groups := responsesHistoryGroups(history[prefixLength:])
+	currentToolIDs := responseToolResultIDs(current)
+	selected := make([][]KiroHistoryMessage, 0, len(groups))
+	for index := len(groups) - 1; index >= 0; index-- {
+		group := groups[index]
+		cost := responsesHistoryInputCost(group)
+		mandatory := responseGroupContainsToolCall(group, currentToolIDs)
+		if cost > remaining && !mandatory {
+			break
+		}
+		selected = append(selected, group)
+		remaining -= cost
+		if remaining <= 0 {
+			break
+		}
+	}
+	result := make([]KiroHistoryMessage, 0, len(prefix)+len(history))
+	result = append(result, prefix...)
+	for index := len(selected) - 1; index >= 0; index-- {
+		result = append(result, selected[index]...)
+	}
+	return result
+}
+
+func responsesSystemPrefixLength(history []KiroHistoryMessage) int {
+	if len(history) < 2 || history[0].UserInputMessage == nil || history[1].AssistantResponseMessage == nil {
+		return 0
+	}
+	acknowledgement := history[1].AssistantResponseMessage
+	if acknowledgement.Content == kiroSystemAcknowledgement && len(acknowledgement.ToolUses) == 0 {
+		return 2
+	}
+	return 0
+}
+
+func responsesHistoryGroups(history []KiroHistoryMessage) [][]KiroHistoryMessage {
+	groups := make([][]KiroHistoryMessage, 0, len(history))
+	for index := 0; index < len(history); index++ {
+		group := []KiroHistoryMessage{history[index]}
+		if index+1 < len(history) && responseMessagesAreToolPair(history[index], history[index+1]) {
+			group = append(group, history[index+1])
+			index++
+		}
+		groups = append(groups, group)
+	}
+	return groups
+}
+
+func responseMessagesAreToolPair(assistant, user KiroHistoryMessage) bool {
+	if assistant.AssistantResponseMessage == nil || user.UserInputMessage == nil || assistant.AssistantResponseMessage.ToolUses == nil || user.UserInputMessage.UserInputMessageContext == nil {
+		return false
+	}
+	calls := make(map[string]bool, len(assistant.AssistantResponseMessage.ToolUses))
+	for _, tool := range assistant.AssistantResponseMessage.ToolUses {
+		calls[tool.ToolUseID] = true
+	}
+	for _, result := range user.UserInputMessage.UserInputMessageContext.ToolResults {
+		if calls[result.ToolUseID] {
+			return true
+		}
+	}
+	return false
+}
+
+func responsesHistoryInputCost(history []KiroHistoryMessage) int {
+	cost := 0
+	for _, message := range history {
+		if message.UserInputMessage != nil {
+			cost += responsesUserInputCost(*message.UserInputMessage)
+		}
+		if message.AssistantResponseMessage != nil {
+			if message.AssistantResponseMessage.Content != "" {
+				cost++
+			}
+			cost += len(message.AssistantResponseMessage.ToolUses)
+		}
+	}
+	return cost
+}
+
+func responsesUserInputCost(message KiroUserInputMessage) int {
+	cost := 0
+	if message.UserInputMessageContext != nil {
+		cost += len(message.UserInputMessageContext.ToolResults)
+	}
+	if message.Content != "" {
+		cost++
+	}
+	return cost
+}
+
+func responseToolResultIDs(message KiroUserInputMessage) map[string]bool {
+	ids := make(map[string]bool)
+	if message.UserInputMessageContext == nil {
+		return ids
+	}
+	for _, result := range message.UserInputMessageContext.ToolResults {
+		ids[result.ToolUseID] = true
+	}
+	return ids
+}
+
+func responseGroupContainsToolCall(group []KiroHistoryMessage, ids map[string]bool) bool {
+	for _, message := range group {
+		if message.AssistantResponseMessage == nil {
+			continue
+		}
+		for _, tool := range message.AssistantResponseMessage.ToolUses {
+			if ids[tool.ToolUseID] {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // StreamResponsesSSEAsAnthropicWithContext adapts Kiro Responses SSE records

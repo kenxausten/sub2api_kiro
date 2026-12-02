@@ -133,6 +133,8 @@ type thinkingDirective struct {
 	Effort       string
 }
 
+const kiroSystemAcknowledgement = "I will follow these instructions."
+
 type KiroConversationState struct {
 	AgentContinuationID string               `json:"agentContinuationId,omitempty"`
 	AgentTaskType       string               `json:"agentTaskType,omitempty"`
@@ -1397,7 +1399,7 @@ func prependSystemHistory(history []KiroHistoryMessage, systemPrompt, modelID, o
 		},
 		{
 			AssistantResponseMessage: &KiroAssistantResponseMessage{
-				Content: "I will follow these instructions.",
+				Content: kiroSystemAcknowledgement,
 			},
 		},
 	}

@@ -3,6 +3,8 @@ package kiro
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -37,6 +39,44 @@ func TestBuildResponsesPayloadForOpus55(t *testing.T) {
 	require.Equal(t, "toolu_read", gjson.GetBytes(payload, "input.#(type==\"function_call_output\").call_id").String())
 	require.Equal(t, "read_file", gjson.GetBytes(payload, "tools.0.name").String())
 	require.False(t, gjson.GetBytes(payload, "max_output_tokens").Exists())
+}
+
+func TestWindowResponsesHistoryBoundsLongTranscript(t *testing.T) {
+	history := prependSystemHistory(nil, "system", "claude-opus-5.5", "AI_EDITOR")
+	for index := 0; index < 60; index++ {
+		history = append(history,
+			KiroHistoryMessage{UserInputMessage: &KiroUserInputMessage{Content: fmt.Sprintf("user-%d", index)}},
+			KiroHistoryMessage{AssistantResponseMessage: &KiroAssistantResponseMessage{Content: fmt.Sprintf("assistant-%d", index)}},
+		)
+	}
+	window := windowResponsesHistory(history, KiroUserInputMessage{Content: "current"}, maxResponsesHistoryInputItems)
+	require.LessOrEqual(t, responsesHistoryInputCost(window), maxResponsesHistoryInputItems)
+	require.Equal(t, "system", window[0].UserInputMessage.Content)
+	require.Equal(t, kiroSystemAcknowledgement, window[1].AssistantResponseMessage.Content)
+	require.Equal(t, "assistant-59", window[len(window)-1].AssistantResponseMessage.Content)
+	require.NotContains(t, fmt.Sprint(window), "user-0")
+}
+
+func TestWindowResponsesHistoryKeepsCallForCurrentToolResult(t *testing.T) {
+	history := prependSystemHistory(nil, "system", "claude-opus-5.5", "AI_EDITOR")
+	for index := 0; index < 60; index++ {
+		history = append(history, KiroHistoryMessage{UserInputMessage: &KiroUserInputMessage{Content: fmt.Sprintf("old-%d", index)}}, KiroHistoryMessage{AssistantResponseMessage: &KiroAssistantResponseMessage{Content: "done"}})
+	}
+	history = append(history, KiroHistoryMessage{AssistantResponseMessage: &KiroAssistantResponseMessage{ToolUses: []KiroToolUse{{ToolUseID: "call-current", Name: "read", Input: map[string]any{}}}}})
+	current := KiroUserInputMessage{Content: "summarize", UserInputMessageContext: &KiroUserInputMessageContext{ToolResults: []KiroToolResult{{ToolUseID: "call-current", Content: []KiroTextContent{{Text: "result"}}}}}}
+	window := windowResponsesHistory(history, current, maxResponsesHistoryInputItems)
+	input := make([]any, 0)
+	for _, message := range window {
+		input = appendResponsesInput(input, message)
+	}
+	input = appendResponsesUserInput(input, current)
+	encoded, err := json.Marshal(input)
+	require.NoError(t, err)
+	calls := gjson.GetBytes(encoded, "#(type==\"function_call\")")
+	outputs := gjson.GetBytes(encoded, "#(type==\"function_call_output\")")
+	require.Equal(t, "call-current", calls.Get("call_id").String())
+	require.Equal(t, "call-current", outputs.Get("call_id").String())
+	require.Less(t, strings.Index(string(encoded), `"type":"function_call"`), strings.Index(string(encoded), `"type":"function_call_output"`))
 }
 
 func TestStreamResponsesSSEAsAnthropicWithContext(t *testing.T) {
