@@ -36,7 +36,7 @@ func TestBuildResponsesPayloadForOpus55(t *testing.T) {
 	require.Equal(t, "function_call", gjson.GetBytes(payload, "input.#(type==\"function_call\").type").String())
 	require.Equal(t, "toolu_read", gjson.GetBytes(payload, "input.#(type==\"function_call_output\").call_id").String())
 	require.Equal(t, "read_file", gjson.GetBytes(payload, "tools.0.name").String())
-	require.EqualValues(t, 512, gjson.GetBytes(payload, "max_output_tokens").Int())
+	require.False(t, gjson.GetBytes(payload, "max_output_tokens").Exists())
 }
 
 func TestStreamResponsesSSEAsAnthropicWithContext(t *testing.T) {

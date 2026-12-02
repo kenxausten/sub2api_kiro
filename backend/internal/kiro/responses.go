@@ -59,9 +59,6 @@ func BuildResponsesPayload(legacyPayload []byte) ([]byte, error) {
 	if tools := responsesTools(state.CurrentMessage.UserInputMessage); len(tools) > 0 {
 		payload["tools"] = tools
 	}
-	if legacy.InferenceConfig != nil && legacy.InferenceConfig.MaxTokens > 0 {
-		payload["max_output_tokens"] = legacy.InferenceConfig.MaxTokens
-	}
 	return json.Marshal(payload)
 }
 
