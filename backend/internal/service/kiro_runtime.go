@@ -564,8 +564,22 @@ func (s *GatewayService) buildKiroPayloadForAccount(ctx context.Context, account
 				buildResult.Payload = next
 			}
 		}
+		if kiropkg.UsesResponsesAPI(modelID) {
+			if stableID := stableKiroAgentContinuationID(account, parsed, anthropicBody, modelID, profileArn); stableID != "" {
+				if next, ok := setJSONValueBytes(buildResult.Payload, "conversationState.agentContinuationId", stableID); ok {
+					buildResult.Payload = next
+				}
+			}
+		}
 	}
 	return buildResult, nil
+}
+func stableKiroAgentContinuationID(account *Account, parsed *ParsedRequest, anthropicBody []byte, modelID, profileArn string) string {
+	conversationID := stableKiroConversationID(account, parsed, anthropicBody, modelID, profileArn)
+	if conversationID == "" {
+		return ""
+	}
+	return GenerateSessionUUID("kiro-agent-continuation-v1|" + conversationID)
 }
 
 func stableKiroConversationID(account *Account, parsed *ParsedRequest, anthropicBody []byte, modelID, profileArn string) string {

@@ -91,6 +91,30 @@ func TestBuildKiroPayloadForAccountKeepsConversationIDAcrossTurns(t *testing.T) 
 	)
 }
 
+func TestBuildKiroPayloadForAccountAddsStableResponsesContinuationID(t *testing.T) {
+	svc := &GatewayService{}
+	account := &Account{ID: 40, Credentials: map[string]any{"profile_arn": "profile-a"}}
+	body := []byte(`{"model":"claude-opus-5-5","metadata":{"user_id":"{\"session_id\":\"0b4445e1-f5be-49e1-87ce-62bbc28ad705\"}"},"messages":[{"role":"user","content":"first"}]}`)
+	parsed, err := ParseGatewayRequest(NewRequestBodyRef(body), "anthropic")
+	require.NoError(t, err)
+	groupID := int64(3)
+	parsed.GroupID = &groupID
+	parsed.SessionContext = &SessionContext{APIKeyID: 9}
+
+	first, err := svc.buildKiroPayloadForAccount(context.Background(), account, parsed, body, "claude-opus-5.5", "token", "claude-opus-5-5", nil)
+	require.NoError(t, err)
+	second, err := svc.buildKiroPayloadForAccount(context.Background(), account, parsed, body, "claude-opus-5.5", "token", "claude-opus-5-5", nil)
+	require.NoError(t, err)
+	continuationID := gjson.GetBytes(first.Payload, "conversationState.agentContinuationId").String()
+	require.NotEmpty(t, continuationID)
+	require.Equal(t, continuationID, gjson.GetBytes(second.Payload, "conversationState.agentContinuationId").String())
+	require.NotEqual(t, gjson.GetBytes(first.Payload, "conversationState.conversationId").String(), continuationID)
+
+	legacy, err := svc.buildKiroPayloadForAccount(context.Background(), account, parsed, body, "claude-sonnet-4.5", "token", "claude-sonnet-4-5", nil)
+	require.NoError(t, err)
+	require.False(t, gjson.GetBytes(legacy.Payload, "conversationState.agentContinuationId").Exists())
+}
+
 func TestExtractKiroConversationID(t *testing.T) {
 	const sessionID = "0b4445e1-f5be-49e1-87ce-62bbc28ad705"
 	deviceID := strings.Repeat("a", 64)
