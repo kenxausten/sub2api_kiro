@@ -1061,10 +1061,9 @@ func TestStreamEventStreamAsAnthropicStreamsIncompleteToolUseFragment(t *testing
 
 	var out bytes.Buffer
 	result, err := StreamEventStreamAsAnthropicWithContext(context.Background(), stream, &out, "claude-sonnet-4-5", 9, KiroRequestContext{})
-	require.NoError(t, err)
-	require.Equal(t, "end_turn", result.StopReason)
-	require.NotContains(t, out.String(), `"id":"toolu_incomplete"`)
-	require.NotContains(t, out.String(), `"type":"input_json_delta"`)
+	require.ErrorIs(t, err, ErrEmptyUpstreamStream)
+	require.Nil(t, result)
+	require.Empty(t, out.String())
 }
 
 func TestStreamEventStreamAsAnthropicKeepsToolNameFromSeparateStartFrame(t *testing.T) {
@@ -1443,10 +1442,9 @@ func TestStreamEventStreamAsAnthropicIgnoresReasoningContentWhenThinkingDisabled
 
 	var out bytes.Buffer
 	result, err := StreamEventStreamAsAnthropicWithContext(context.Background(), stream, &out, "claude-sonnet-4-5", 9, KiroRequestContext{})
-	require.NoError(t, err)
-	require.Equal(t, "end_turn", result.StopReason)
-	require.NotContains(t, out.String(), "hidden reasoning")
-	require.NotContains(t, out.String(), `"type":"thinking"`)
+	require.ErrorIs(t, err, ErrEmptyUpstreamStream)
+	require.Nil(t, result)
+	require.Empty(t, out.String())
 }
 
 func TestBuildAssistantMessageStructUsesSpacePlaceholderForToolOnly(t *testing.T) {

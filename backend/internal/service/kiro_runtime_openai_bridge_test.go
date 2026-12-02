@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -216,6 +217,32 @@ func TestForwardKiroAsChatCompletions_EmptyUpstreamStreamWritesError(t *testing.
 	require.True(t, IsResponseCommitted(c))
 	require.NotContains(t, rec.Body.String(), `"finish_reason":"stop"`)
 	require.NotContains(t, rec.Body.String(), "data: [DONE]")
+}
+
+func TestOpenKiroAnthropicStreamResponse_Opus55UsesCreateResponse(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	responsesSSE := "data: {\"type\":\"response.output_text.delta\",\"delta\":\"Hello from Opus 5.5\"}\n\n" +
+		"data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\"}}\n\n"
+	upstream := &httpUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+		Body:       io.NopCloser(strings.NewReader(responsesSSE)),
+	}}
+	svc := &GatewayService{httpUpstream: upstream, kiroCooldownStore: &kiroUsageCooldownStore{}}
+	body := []byte(`{"model":"claude-opus-5-5","messages":[{"role":"user","content":"hi"}],"stream":true,"max_tokens":32}`)
+	parsed, err := ParseGatewayRequest(NewRequestBodyRef(body), "anthropic")
+	require.NoError(t, err)
+	resp, _, err := svc.openKiroAnthropicStreamResponse(context.Background(), kiroBridgeTestAccount(), parsed, body, "claude-opus-5-5", "claude-opus-5-5", nil, nil)
+	require.NoError(t, err)
+	stream, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(stream), "Hello from Opus 5.5")
+	require.Equal(t, "runtime.us-east-1.kiro.dev", upstream.lastReq.URL.Host)
+	require.Equal(t, "/v1/responses", upstream.lastReq.URL.Path)
+	require.Equal(t, "AI_EDITOR", upstream.lastReq.Header.Get("x-amzn-kiro-origin"))
+	require.Equal(t, "claude-opus-5.5", gjson.GetBytes(upstream.lastBody, "model").String())
+	require.True(t, gjson.GetBytes(upstream.lastBody, "stream").Bool())
+	require.Contains(t, string(upstream.lastBody), `"content":"hi"`)
 }
 
 // TestForwardKiroAsResponses_UpstreamErrorWritesResponsesShapedError verifies

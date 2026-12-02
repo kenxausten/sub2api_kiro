@@ -324,7 +324,13 @@ func (s *GatewayService) openKiroAnthropicStreamResponse(ctx context.Context, ac
 
 	go func() {
 		defer func() { _ = resp.Body.Close() }()
-		streamResult, streamErr := kiropkg.StreamEventStreamAsAnthropicWithContext(ctx, resp.Body, pw, mappedModel, inputTokens, requestCtx)
+		var streamResult *kiropkg.StreamResult
+		var streamErr error
+		if kiropkg.UsesResponsesAPI(kiropkg.MapModel(mappedModel)) {
+			streamResult, streamErr = kiropkg.StreamResponsesSSEAsAnthropicWithContext(ctx, resp.Body, pw, mappedModel, inputTokens, requestCtx)
+		} else {
+			streamResult, streamErr = kiropkg.StreamEventStreamAsAnthropicWithContext(ctx, resp.Body, pw, mappedModel, inputTokens, requestCtx)
+		}
 		if streamErr != nil {
 			_ = pw.CloseWithError(streamErr)
 			return
@@ -362,10 +368,17 @@ func (s *GatewayService) executeKiroUpstreamWithParsed(ctx context.Context, acco
 		return nil, requestCtx, err
 	}
 	payload := buildResult.Payload
+	usesResponsesAPI := kiropkg.UsesResponsesAPI(modelID)
+	if usesResponsesAPI {
+		payload, err = kiropkg.BuildResponsesPayload(payload)
+		if err != nil {
+			return nil, requestCtx, err
+		}
+	}
 	requestCtx = buildResult.Context
 	logKiroStatelessReplay(account, buildResult.Payload)
 
-	endpoints := buildKiroEndpoints(account)
+	endpoints := buildKiroEndpoints(account, modelID)
 	proxyURL := kiroProxyURL(account)
 	tlsProfile := s.tlsFPProfileService.ResolveTLSProfile(account)
 	accountKey := buildKiroAccountKey(account)
@@ -373,7 +386,12 @@ func (s *GatewayService) executeKiroUpstreamWithParsed(ctx context.Context, acco
 
 	for idx, endpoint := range endpoints {
 		for attempt := 0; attempt <= maxRetries; attempt++ {
-			req, err := newKiroJSONRequest(ctx, endpoint.URL, payload, currentToken, accountKey, buildKiroMachineID(account), endpoint.AmzTarget, account)
+			var req *http.Request
+			if usesResponsesAPI {
+				req, err = newKiroResponsesRequest(ctx, endpoint.URL, payload, currentToken, accountKey, buildKiroMachineID(account), account)
+			} else {
+				req, err = newKiroJSONRequest(ctx, endpoint.URL, payload, currentToken, accountKey, buildKiroMachineID(account), endpoint.AmzTarget, account)
+			}
 			if err != nil {
 				return nil, requestCtx, err
 			}
@@ -466,6 +484,12 @@ func (s *GatewayService) executeKiroUpstreamWithParsed(ctx context.Context, acco
 							return nil, requestCtx, err
 						}
 						payload = buildResult.Payload
+						if usesResponsesAPI {
+							payload, err = kiropkg.BuildResponsesPayload(payload)
+							if err != nil {
+								return nil, requestCtx, err
+							}
+						}
 						requestCtx = buildResult.Context
 						logKiroStatelessReplay(account, buildResult.Payload)
 						if sleepErr := sleepKiroRetry(ctx, attempt); sleepErr != nil {
@@ -511,14 +535,18 @@ func (s *GatewayService) executeKiroUpstreamWithParsed(ctx context.Context, acco
 	return nil, requestCtx, fmt.Errorf("kiro upstream endpoints exhausted")
 }
 
-func buildKiroEndpoints(account *Account) []kiroEndpointConfig {
+func buildKiroEndpoints(account *Account, modelID ...string) []kiroEndpointConfig {
 	region := kiroAPIRegion(account)
-	return []kiroEndpointConfig{
-		{
-			URL:  fmt.Sprintf("https://q.%s.amazonaws.com/generateAssistantResponse", region),
-			Name: "AmazonQ",
-		},
+	if len(modelID) > 0 && kiropkg.UsesResponsesAPI(modelID[0]) {
+		return []kiroEndpointConfig{{
+			URL:  fmt.Sprintf("https://runtime.%s.kiro.dev/v1/responses", region),
+			Name: "KiroResponses",
+		}}
 	}
+	return []kiroEndpointConfig{{
+		URL:  fmt.Sprintf("https://q.%s.amazonaws.com/generateAssistantResponse", region),
+		Name: "AmazonQ",
+	}}
 }
 
 func (s *GatewayService) buildKiroPayloadForAccount(ctx context.Context, account *Account, parsed *ParsedRequest, anthropicBody []byte, modelID, token, requestModel string, headers http.Header) (*kiropkg.KiroBuildResult, error) {

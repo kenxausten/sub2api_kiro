@@ -652,7 +652,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 	}
 
 	if err := scanner.Err(); err != nil {
-		if errors.Is(err, kiropkg.ErrEmptyUpstreamStream) {
+		if errors.Is(err, kiropkg.ErrEmptyUpstreamStream) || errors.Is(err, kiropkg.ErrResponsesStream) {
 			writeOpenAIStreamUpstreamError(c)
 			return resultWithUsage(), err
 		}

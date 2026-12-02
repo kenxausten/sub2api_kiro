@@ -173,3 +173,24 @@ func newKiroJSONRequest(ctx context.Context, endpointURL string, payload []byte,
 	applyKiroConditionalHeaders(req, account)
 	return req, nil
 }
+
+func newKiroResponsesRequest(ctx context.Context, endpointURL string, payload []byte, token, accountKey, machineID string, account *Account) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpointURL, bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("User-Agent", kiropkg.BuildRuntimeUserAgent(accountKey, machineID))
+	req.Header.Set("x-amzn-kiro-origin", "AI_EDITOR")
+	req.Header.Set("x-amzn-codewhisperer-optout", "true")
+	req.Header.Set("x-amzn-kiro-attempt", "1")
+	if account != nil {
+		if profileArn := strings.TrimSpace(account.GetCredential("profile_arn")); profileArn != "" {
+			req.Header.Set("x-amzn-kiro-profile", profileArn)
+		}
+	}
+	applyKiroConditionalHeaders(req, account)
+	return req, nil
+}
