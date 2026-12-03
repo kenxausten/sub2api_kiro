@@ -19,7 +19,7 @@ var ErrResponsesStream = errors.New("kiro responses stream failed")
 
 const (
 	maxResponsesHistoryInputItems = 100
-	maxResponsesHistoryInputBytes = 160 << 10
+	maxResponsesHistoryInputBytes = 64 << 10
 )
 
 // UsesResponsesAPI selects Kiro's current Responses endpoint only for the

@@ -61,8 +61,8 @@ func TestWindowResponsesHistoryBoundsSerializedInputBytes(t *testing.T) {
 	history := prependSystemHistory(nil, "system", "claude-opus-5.5", "AI_EDITOR")
 	for index := range 4 {
 		history = append(history,
-			KiroHistoryMessage{UserInputMessage: &KiroUserInputMessage{Content: fmt.Sprintf("user-%d-%s", index, strings.Repeat("u", 60000))}},
-			KiroHistoryMessage{AssistantResponseMessage: &KiroAssistantResponseMessage{Content: fmt.Sprintf("assistant-%d-%s", index, strings.Repeat("a", 60000))}},
+			KiroHistoryMessage{UserInputMessage: &KiroUserInputMessage{Content: fmt.Sprintf("user-%d-%s", index, strings.Repeat("u", 25000))}},
+			KiroHistoryMessage{AssistantResponseMessage: &KiroAssistantResponseMessage{Content: fmt.Sprintf("assistant-%d-%s", index, strings.Repeat("a", 25000))}},
 		)
 	}
 	window := windowResponsesHistory(history, KiroUserInputMessage{Content: "current"}, maxResponsesHistoryInputItems)
@@ -70,7 +70,7 @@ func TestWindowResponsesHistoryBoundsSerializedInputBytes(t *testing.T) {
 	require.LessOrEqual(t, responsesHistoryInputBytes(window), maxResponsesHistoryInputBytes)
 	require.Equal(t, "system", window[0].UserInputMessage.Content)
 	require.Equal(t, kiroSystemAcknowledgement, window[1].AssistantResponseMessage.Content)
-	require.Equal(t, "assistant-3-"+strings.Repeat("a", 60000), window[len(window)-1].AssistantResponseMessage.Content)
+	require.Equal(t, "assistant-3-"+strings.Repeat("a", 25000), window[len(window)-1].AssistantResponseMessage.Content)
 	require.NotContains(t, window[len(window)-1].AssistantResponseMessage.Content, "assistant-0-")
 }
 
