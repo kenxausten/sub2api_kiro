@@ -17,7 +17,10 @@ import (
 // It lets outer OpenAI bridges send an explicit upstream_error instead of [DONE].
 var ErrResponsesStream = errors.New("kiro responses stream failed")
 
-const maxResponsesHistoryInputItems = 100
+const (
+	maxResponsesHistoryInputItems = 100
+	maxResponsesHistoryInputBytes = 160 << 10
+)
 
 // UsesResponsesAPI selects Kiro's current Responses endpoint only for the
 // Claude 5.5 family. Older models remain on GenerateAssistantResponse until
@@ -112,28 +115,34 @@ func responsesTools(message KiroUserInputMessage) []any {
 }
 
 func windowResponsesHistory(history []KiroHistoryMessage, current KiroUserInputMessage, maxItems int) []KiroHistoryMessage {
-	if maxItems <= 0 || len(history) == 0 || responsesHistoryInputCost(history) <= maxItems {
+	if maxItems <= 0 || len(history) == 0 || (responsesHistoryInputCost(history) <= maxItems && responsesHistoryInputBytes(history) <= maxResponsesHistoryInputBytes) {
 		return history
 	}
 	prefixLength := responsesSystemPrefixLength(history)
 	prefix := history[:prefixLength]
-	remaining := maxItems - responsesHistoryInputCost(prefix)
-	if remaining < 0 {
-		remaining = 0
+	remainingItems := maxItems - responsesHistoryInputCost(prefix)
+	remainingBytes := maxResponsesHistoryInputBytes - responsesHistoryInputBytes(prefix)
+	if remainingItems < 0 {
+		remainingItems = 0
+	}
+	if remainingBytes < 0 {
+		remainingBytes = 0
 	}
 	groups := responsesHistoryGroups(history[prefixLength:])
 	currentToolIDs := responseToolResultIDs(current)
 	selected := make([][]KiroHistoryMessage, 0, len(groups))
 	for index := len(groups) - 1; index >= 0; index-- {
 		group := groups[index]
-		cost := responsesHistoryInputCost(group)
+		items := responsesHistoryInputCost(group)
+		bytes := responsesHistoryInputBytes(group)
 		mandatory := responseGroupContainsToolCall(group, currentToolIDs)
-		if cost > remaining && !mandatory {
+		if (items > remainingItems || bytes > remainingBytes) && !mandatory {
 			break
 		}
 		selected = append(selected, group)
-		remaining -= cost
-		if remaining <= 0 {
+		remainingItems -= items
+		remainingBytes -= bytes
+		if remainingItems <= 0 || remainingBytes <= 0 {
 			break
 		}
 	}
@@ -199,6 +208,18 @@ func responsesHistoryInputCost(history []KiroHistoryMessage) int {
 		}
 	}
 	return cost
+}
+
+func responsesHistoryInputBytes(history []KiroHistoryMessage) int {
+	input := make([]any, 0, responsesHistoryInputCost(history))
+	for _, message := range history {
+		input = appendResponsesInput(input, message)
+	}
+	encoded, err := json.Marshal(input)
+	if err != nil {
+		return maxResponsesHistoryInputBytes + 1
+	}
+	return len(encoded)
 }
 
 func responsesUserInputCost(message KiroUserInputMessage) int {
